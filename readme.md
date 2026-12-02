@@ -2,6 +2,9 @@
 
 Lokales, browserbasiertes Offline-Tool in einer einzigen HTML-Datei (`index.html` bzw. `viewer.html`), um elektronische Rechnungen nach **EN 16931** (insbesondere **XRechnung** und **ZUGFeRD** im XML-Format) lokal in eine menschlich lesbare und druckbare Ansicht umzuwandeln.
 
+<img width="1376" height="768" alt="image" src="https://github.com/user-attachments/assets/a529da03-fc79-41be-bb8d-ad4429b4fa88" />
+
+
 ## Merkmale
 
 - **Onefile-Aufbau:** Alles (HTML, CSS und JavaScript) liegt in einer einzigen Datei.
