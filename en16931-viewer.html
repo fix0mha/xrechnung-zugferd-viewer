@@ -1,0 +1,1428 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-Rechnung-Viewer (EN 16931)</title>
+<style>
+:root { --ink:#1b1b1b; --muted:#5a5f66; --line:#c9ccd1; --accent:#1f4e79; --bg:#e9ecef; --paper:#ffffff; --err:#a4262c; --warn:#8a5a00; --info:#1f4e79; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; font-size: 14px; color: var(--ink); background: var(--bg); line-height: 1.4; }
+[hidden] { display: none !important; }
+.mono { font-family: "Consolas", "Courier New", monospace; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Toolbar */
+.toolbar { background: var(--accent); color: #fff; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.toolbar h1 { font-size: 18px; margin: 0; font-weight: 600; }
+.toolbar h1 .sub { font-weight: 400; font-size: 13px; opacity: .85; margin-left: 8px; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn, .actions button { font-family: inherit; font-size: 13px; background: #fff; color: var(--accent); border: 1px solid #fff; padding: 6px 12px; cursor: pointer; border-radius: 2px; }
+.btn:hover, .actions button:hover:not(:disabled) { background: #dfe9f3; }
+.actions button:disabled { opacity: .5; cursor: default; }
+#fileInput:focus + label.btn, .btn:focus, .actions button:focus { outline: 2px solid #ffd54f; outline-offset: 1px; }
+
+main { max-width: 230mm; margin: 0 auto; padding: 16px; }
+#dropzone { border: 2px dashed #7d8793; background: #f7f9fb; padding: 28px 16px; text-align: center; color: var(--muted); cursor: pointer; border-radius: 4px; }
+#dropzone.over { border-color: var(--accent); background: #e3eef8; color: var(--accent); }
+#dropzone strong { color: var(--ink); }
+#messages { list-style: none; margin: 12px 0; padding: 0; }
+#messages li { padding: 6px 10px; margin-bottom: 4px; border-left: 4px solid var(--info); background: #fff; }
+#messages li.msg-error { border-color: var(--err); }
+#messages li.msg-warn { border-color: var(--warn); }
+#messages li .lv { font-weight: 600; margin-right: 6px; }
+#messages li.msg-error .lv { color: var(--err); }
+#messages li.msg-warn .lv { color: var(--warn); }
+#messages li .cd { color: var(--muted); font-size: 12px; margin-left: 6px; }
+
+/* Rechnungsdokument */
+.sheet { background: var(--paper); padding: 14mm 12mm; margin: 12px 0; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.sheet h1.doc-title { font-size: 20px; margin: 10px 0 8px 0; color: var(--accent); }
+.sheet h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); border-bottom: 1px solid var(--line); margin: 14px 0 6px 0; padding-bottom: 2px; }
+.blk { margin: 0 0 6px 0; }
+.fmt { border: 2px solid var(--accent); padding: 8px 10px; background: #eef4fa; }
+.fmt-title { font-size: 15px; margin-bottom: 4px; }
+.fmt-k { font-weight: 600; color: var(--accent); margin-right: 8px; }
+.fmt-v { font-weight: 700; }
+.kvgrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+.kvgrid.one { grid-template-columns: 1fr; }
+.kv { display: flex; gap: 8px; padding: 1px 0; min-width: 0; }
+.kv .k { flex: 0 0 38%; color: var(--muted); font-size: 12.5px; }
+.kv .v { flex: 1 1 auto; overflow-wrap: anywhere; }
+.parties { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+.party { border: 1px solid var(--line); padding: 6px 8px; }
+.party h3 { margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+.party .pname { font-weight: 700; font-size: 14px; }
+.party .addr { margin-bottom: 4px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 4px 6px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); }
+th { background: #f0f2f5; font-size: 12px; font-weight: 600; border-bottom: 1px solid #9aa1aa; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.sub { color: var(--muted); font-size: 12px; }
+.cell-note { white-space: pre-line; }
+.sumrow td { font-weight: 700; background: #f4f6f9; }
+td.ind1 { padding-left: 16px; } td.ind2 { padding-left: 28px; } td.ind3 { padding-left: 40px; } td.ind4 { padding-left: 52px; }
+.totals { width: 62%; margin-left: auto; }
+.totals td { border-bottom: 1px solid #e3e5e8; }
+.totals tr.grand td { font-weight: 700; border-top: 1px solid #333; font-size: 14px; }
+.totals tr.due td { font-weight: 700; border-top: 2px solid #333; border-bottom: 2px solid #333; font-size: 15px; }
+.notes p { margin: 2px 0; white-space: pre-line; }
+.docfoot { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .kvgrid, .parties { grid-template-columns: 1fr; }
+  .sheet { padding: 10px; }
+  .totals { width: 100%; }
+}
+
+@media print {
+  @page { size: A4; margin: 14mm 12mm; }
+  html, body { background: #fff; }
+  body { font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .noprint { display: none !important; }
+  main { max-width: none; padding: 0; margin: 0; }
+  .sheet { box-shadow: none; margin: 0; padding: 0; }
+  .sheet h1.doc-title { font-size: 15pt; }
+  .sheet h2 { font-size: 9.5pt; break-after: avoid; page-break-after: avoid; }
+  thead { display: table-header-group; }
+  tr, .party, .fmt, .kv, .totals, .docfoot { break-inside: avoid; page-break-inside: avoid; }
+  .blk { break-inside: avoid-page; }
+  .blk.lines, .blk.notes { break-inside: auto; }
+  th { background: #eceff3 !important; }
+  .fmt { background: #eef4fa !important; }
+}
+</style>
+</head>
+<body>
+<div class="toolbar noprint">
+  <h1>E-Rechnung-Viewer<span class="sub">EN 16931 &ndash; lokal &amp; offline</span></h1>
+  <div class="actions">
+    <input type="file" id="fileInput" class="sr-only" accept=".xml,.pdf,application/xml,text/xml,application/pdf">
+    <label class="btn" for="fileInput">Datei w&auml;hlen&hellip;</label>
+    <button type="button" id="btnPrint" disabled>Drucken / als PDF speichern</button>
+    <button type="button" id="btnClear" disabled>Zur&uuml;cksetzen</button>
+  </div>
+</div>
+<main>
+  <div id="dropzone" class="noprint" tabindex="0" role="button" aria-label="E-Rechnung ausw&auml;hlen oder hier ablegen">
+    <p><strong>E-Rechnung hier ablegen</strong> oder klicken, um eine Datei zu w&auml;hlen.</p>
+    <p class="sub">XRechnung / ZUGFeRD / Factur-X als XML (CII oder UBL) oder als PDF mit eingebetteter XML &ndash; max. 10 MB. Die Datei wird ausschlie&szlig;lich lokal im Browser verarbeitet.</p>
+  </div>
+  <ul id="messages" class="noprint" aria-live="polite"></ul>
+  <article id="invoice" class="sheet" hidden></article>
+</main>
+
+<script>
+"use strict";
+(function () {
+  var E = {};
+
+  /* ======================================================================
+     Konfiguration
+     ====================================================================== */
+  E.cfg = {
+    maxBytes: 10 * 1024 * 1024,
+    maxInflated: 20 * 1024 * 1024,
+    maxStreams: 5000,
+    tolerance: 0.011
+  };
+
+  /* ======================================================================
+     DOM-Helfer (einzige Stelle, an der Dateiinhalte ins Dokument gelangen)
+     ====================================================================== */
+  E.dom = (function () {
+    var ATTR_OK = { colspan: 1, scope: 1 };
+    function el(tag, opts, kids) {
+      var n = document.createElement(tag);
+      if (opts) {
+        if (opts.cls) { n.className = opts.cls; }
+        if (opts.text !== undefined && opts.text !== null) { n.textContent = String(opts.text); }
+        if (opts.attrs) {
+          for (var k in opts.attrs) {
+            if (Object.prototype.hasOwnProperty.call(opts.attrs, k) && ATTR_OK[k]) {
+              n.setAttribute(k, String(opts.attrs[k]));
+            }
+          }
+        }
+      }
+      if (kids) {
+        for (var i = 0; i < kids.length; i++) {
+          if (kids[i]) { n.appendChild(kids[i]); }
+        }
+      }
+      return n;
+    }
+    function clear(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
+    return { el: el, clear: clear };
+  })();
+
+  /* ======================================================================
+     Namespace-unabhaengige Abfragen (nur localName)
+     ====================================================================== */
+  E.q = (function () {
+    function kids(node, name) {
+      var r = [];
+      if (!node) { return r; }
+      var c = node.childNodes;
+      for (var i = 0; i < c.length; i++) {
+        if (c[i].nodeType === 1 && c[i].localName === name) { r.push(c[i]); }
+      }
+      return r;
+    }
+    function path(node, p) {
+      var names = (typeof p === "string") ? p.split("/") : p;
+      var cur = node ? [node] : [];
+      for (var i = 0; i < names.length && cur.length; i++) {
+        var nxt = [];
+        for (var j = 0; j < cur.length; j++) {
+          var k = kids(cur[j], names[i]);
+          for (var m = 0; m < k.length; m++) { nxt.push(k[m]); }
+        }
+        cur = nxt;
+      }
+      return cur;
+    }
+    function first(node, p) { var r = path(node, p); return r.length ? r[0] : null; }
+    function clean(t) {
+      if (t === null || t === undefined) { return null; }
+      t = String(t).replace(/\s+/g, " ").trim();
+      return t === "" ? null : t;
+    }
+    function text(node, p) {
+      var n = (p === undefined || p === null) ? node : first(node, p);
+      return n ? clean(n.textContent) : null;
+    }
+    function raw(node, p) {
+      var n = (p === undefined || p === null) ? node : first(node, p);
+      if (!n) { return null; }
+      var t = String(n.textContent).replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim();
+      return t === "" ? null : t;
+    }
+    function attr(node, p, a) {
+      var n = (p === undefined || p === null) ? node : first(node, p);
+      if (!n || !n.getAttribute) { return null; }
+      var v = n.getAttribute(a);
+      return (v === null || v === "") ? null : v;
+    }
+    return { kids: kids, path: path, first: first, text: text, raw: raw, attr: attr };
+  })();
+
+  /* ======================================================================
+     Formatierung (Datum, Betraege, Mengen)
+     ====================================================================== */
+  E.fmt = (function () {
+    var nf2 = null, nfq = null, nfp = null;
+    try {
+      nf2 = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      nfq = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 4 });
+      nfp = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    } catch (e) { nf2 = nfq = nfp = null; }
+
+    function parse(s) {
+      if (s === null || s === undefined) { return null; }
+      var t = String(s).trim();
+      if (!/^[+-]?\d+(\.\d+)?$/.test(t)) { return null; }
+      var n = Number(t);
+      return isFinite(n) ? n : null;
+    }
+    function fallback(n, d) {
+      var parts = n.toFixed(d).split(".");
+      parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return parts.join(",");
+    }
+    function plain(n) { return nf2 ? nf2.format(n) : fallback(n, 2); }
+    function curSym(c) {
+      if (!c) { return ""; }
+      if (c === "EUR") { return "\u20ac"; }
+      if (c === "USD") { return "$"; }
+      if (c === "GBP") { return "\u00a3"; }
+      return c;
+    }
+    function money(s, cur) {
+      var n = parse(s);
+      if (n === null) { return (s === null || s === undefined) ? "" : String(s); }
+      var sym = curSym(cur);
+      return plain(n) + (sym ? "\u00a0" + sym : "");
+    }
+    function qty(s) {
+      var n = parse(s);
+      if (n === null) { return (s === null || s === undefined) ? "" : String(s); }
+      return nfq ? nfq.format(n) : fallback(n, 2);
+    }
+    function percent(s) {
+      var n = parse(s);
+      if (n === null) { return (s === null || s === undefined) ? "" : String(s); }
+      return (nfp ? nfp.format(n) : fallback(n, 2)) + "\u00a0%";
+    }
+    function dateParts(s) {
+      if (s === null || s === undefined) { return null; }
+      var m = /^(\d{4})-?(\d{2})-?(\d{2})(?:T.*|Z|[+-]\d{2}:\d{2})?$/.exec(String(s).trim());
+      if (!m) { return null; }
+      var y = +m[1], mo = +m[2], d = +m[3];
+      if (mo < 1 || mo > 12 || d < 1) { return null; }
+      var dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      if (d > dim) { return null; }
+      return { y: m[1], m: m[2], d: m[3] };
+    }
+    function date(s) {
+      if (s === null || s === undefined || s === "") { return ""; }
+      var p = dateParts(s);
+      return p ? (p.d + "." + p.m + "." + p.y) : String(s);
+    }
+    function dateValid(s) { return dateParts(s) !== null; }
+    function iban(s) {
+      if (!s) { return ""; }
+      var t = String(s).replace(/\s+/g, "");
+      if (/^[A-Za-z0-9]{8,34}$/.test(t)) { return t.replace(/(.{4})/g, "$1 ").trim(); }
+      return String(s);
+    }
+    return { parse: parse, plain: plain, money: money, qty: qty, percent: percent, date: date, dateValid: dateValid, iban: iban };
+  })();
+
+  /* ======================================================================
+     Codelisten (Auszug)
+     ====================================================================== */
+  E.codes = (function () {
+    var docType = {
+      "380": "Rechnung", "381": "Gutschrift", "384": "Korrekturrechnung",
+      "389": "Rechnung im Gutschriftverfahren", "326": "Teilrechnung",
+      "751": "Rechnungsinformation", "875": "Teilrechnung (Bau)",
+      "876": "Teilschlussrechnung (Bau)", "877": "Schlussrechnung (Bau)",
+      "261": "Selbst ausgestellte Gutschrift", "262": "Sammelgutschrift",
+      "393": "Factoring-Rechnung", "396": "Factoring-Gutschrift"
+    };
+    var payMeans = {
+      "10": "Barzahlung", "20": "Scheck", "30": "\u00dcberweisung", "31": "Lastschrift (Debit Transfer)",
+      "42": "Zahlung auf Bankkonto", "48": "Kartenzahlung", "49": "Lastschrift", "54": "Kreditkarte",
+      "55": "Debitkarte", "57": "Dauerauftrag", "58": "SEPA-\u00dcberweisung", "59": "SEPA-Lastschrift",
+      "97": "Verrechnung", "ZZZ": "Gegenseitig definiert"
+    };
+    var unit = {
+      "C62": "St\u00fcck", "H87": "St\u00fcck", "HUR": "Std.", "DAY": "Tag", "MON": "Monat", "WEE": "Woche",
+      "ANN": "Jahr", "MIN": "Min.", "SEC": "Sek.", "KGM": "kg", "GRM": "g", "TNE": "t", "MTR": "m",
+      "CMT": "cm", "MMT": "mm", "KMT": "km", "MTK": "m\u00b2", "MTQ": "m\u00b3", "LTR": "l", "MLT": "ml",
+      "KWH": "kWh", "MWH": "MWh", "LS": "Pauschale", "SET": "Satz", "P1": "%", "XPK": "Packung",
+      "XBX": "Box", "NPR": "Paar", "PR": "Paar"
+    };
+    var taxCat = {
+      "S": "Normalsatz", "Z": "Nullsatz", "E": "Steuerbefreit", "AE": "Umkehr der Steuerschuldnerschaft",
+      "K": "Innergemeinschaftliche Lieferung", "G": "Ausfuhr (Drittland)", "O": "Nicht steuerbar",
+      "L": "IGIC (Kanarische Inseln)", "M": "IPSI (Ceuta/Melilla)"
+    };
+    function lookup(tbl, code) {
+      if (code === null || code === undefined || code === "") { return ""; }
+      var c = String(code);
+      return Object.prototype.hasOwnProperty.call(tbl, c) ? tbl[c] : "";
+    }
+    function withCode(tbl, code) {
+      var l = lookup(tbl, code);
+      if (code === null || code === undefined || code === "") { return ""; }
+      return l ? (l + " (" + code + ")") : String(code);
+    }
+    return {
+      docType: function (c) { return lookup(docType, c); },
+      docTypeFull: function (c) { return withCode(docType, c); },
+      payMeansFull: function (c) { return withCode(payMeans, c); },
+      unit: function (c) { var l = lookup(unit, c); return l || (c ? String(c) : ""); },
+      taxCat: function (c) { return withCode(taxCat, c); },
+      isCreditCode: function (c) { return c === "381" || c === "261" || c === "262" || c === "396"; }
+    };
+  })();
+
+  /* ======================================================================
+     Datei-Pruefung und Einlesen
+     ====================================================================== */
+  E.guard = {
+    check: function (file) {
+      if (!file) { throw new Error("Keine Datei ausgew\u00e4hlt."); }
+      if (file.size === 0) { throw new Error("Die Datei ist leer."); }
+      if (file.size > E.cfg.maxBytes) {
+        throw new Error("Die Datei ist zu gro\u00df (" + Math.round(file.size / 1024 / 1024 * 10) / 10 +
+          " MB). Erlaubt sind h\u00f6chstens " + (E.cfg.maxBytes / 1024 / 1024) + " MB.");
+      }
+    }
+  };
+
+  E.reader = {
+    read: function (file) {
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(new Uint8Array(fr.result)); };
+        fr.onerror = function () { reject(new Error("Die Datei konnte nicht gelesen werden.")); };
+        fr.onabort = function () { reject(new Error("Das Lesen der Datei wurde abgebrochen.")); };
+        fr.readAsArrayBuffer(file);
+      });
+    },
+    sniff: function (u8) {
+      var head = Math.min(u8.length, 1024), i;
+      var s = "";
+      for (i = 0; i < head; i++) { s += String.fromCharCode(u8[i]); }
+      if (s.indexOf("%PDF-") >= 0) { return "pdf"; }
+      if (u8.length >= 2 && ((u8[0] === 0xFF && u8[1] === 0xFE) || (u8[0] === 0xFE && u8[1] === 0xFF))) { return "xml"; }
+      i = 0;
+      if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) { i = 3; }
+      while (i < u8.length && (u8[i] === 0x20 || u8[i] === 0x09 || u8[i] === 0x0A || u8[i] === 0x0D)) { i++; }
+      if (i < u8.length && u8[i] === 0x3C) { return "xml"; }
+      return "unknown";
+    }
+  };
+
+  /* ======================================================================
+     XML: Dekodieren und sicheres Parsen
+     ====================================================================== */
+  E.xml = (function () {
+    function decode(u8) {
+      var label = "utf-8", off = 0, i;
+      if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) { off = 3; }
+      else if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) { label = "utf-16le"; off = 2; }
+      else if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) { label = "utf-16be"; off = 2; }
+      else {
+        var head = "", n = Math.min(u8.length, 200);
+        for (i = 0; i < n; i++) { head += String.fromCharCode(u8[i]); }
+        var m = /encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head);
+        if (m) { label = m[1].toLowerCase(); }
+      }
+      var dec;
+      try { dec = new TextDecoder(label); } catch (e) { dec = new TextDecoder("utf-8"); }
+      return dec.decode(u8.subarray(off));
+    }
+    function parse(text) {
+      if (/<!DOCTYPE|<!ENTITY/i.test(text)) {
+        throw new Error("Die XML-Datei enth\u00e4lt eine DTD bzw. Entity-Deklaration (DOCTYPE/ENTITY). Aus Sicherheitsgr\u00fcnden wird sie nicht verarbeitet.");
+      }
+      var doc = new DOMParser().parseFromString(text, "application/xml");
+      var pe = doc.getElementsByTagNameNS("*", "parsererror");
+      if (!pe.length) { pe = doc.getElementsByTagName("parsererror"); }
+      if (pe.length) {
+        var msg = String(pe[0].textContent || "").replace(/\s+/g, " ").trim();
+        if (msg.length > 220) { msg = msg.substring(0, 220) + "..."; }
+        throw new Error("Ung\u00fcltiges XML: " + msg);
+      }
+      if (!doc.documentElement) { throw new Error("Ung\u00fcltiges XML: kein Wurzelelement."); }
+      return doc;
+    }
+    return { decode: decode, parse: parse };
+  })();
+
+  /* ======================================================================
+     PDF: eingebettete XML-Dateien finden (ohne externe Bibliothek)
+     ====================================================================== */
+  E.pdf = (function () {
+    async function inflate(bytes) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("Dieser Browser unterst\u00fctzt DecompressionStream nicht (aktuelles Edge/Chrome erforderlich).");
+      }
+      var ds = new DecompressionStream("deflate");
+      var rd = new Blob([bytes]).stream().pipeThrough(ds).getReader();
+      var chunks = [], total = 0;
+      for (;;) {
+        var r = await rd.read();
+        if (r.done) { break; }
+        total += r.value.length;
+        if (total > E.cfg.maxInflated) {
+          try { await rd.cancel(); } catch (e1) { /* ignorieren */ }
+          throw new Error("Eingebetteter Datenstrom ist nach dem Entpacken zu gro\u00df.");
+        }
+        chunks.push(r.value);
+      }
+      var out = new Uint8Array(total), pos = 0;
+      for (var i = 0; i < chunks.length; i++) { out.set(chunks[i], pos); pos += chunks[i].length; }
+      return out;
+    }
+
+    async function candidates(u8) {
+      var s = new TextDecoder("latin1").decode(u8);
+      if (/\/Encrypt\b/.test(s)) {
+        throw new Error("Die PDF-Datei ist verschl\u00fcsselt; eingebettete Dateien k\u00f6nnen nicht gelesen werden.");
+      }
+      var names = [];
+      var reName = /\/(?:UF|F)\s*\(([^)\\]{1,200}\.xml)\)/gi, nm;
+      while ((nm = reName.exec(s)) !== null) {
+        if (names.indexOf(nm[1]) < 0 && names.length < 20) { names.push(nm[1]); }
+      }
+      var re = /stream(\r\n|\n|\r)/g, m, count = 0, found = [], skipped = 0;
+      while ((m = re.exec(s)) !== null) {
+        if (++count > E.cfg.maxStreams) { break; }
+        var kw = m.index;
+        if (kw >= 3 && s.substr(kw - 3, 3) === "end") { continue; }
+        var objPos = s.lastIndexOf("obj", kw);
+        var dict = objPos >= 0 ? s.substring(objPos, kw) : "";
+        if (dict.indexOf("/EmbeddedFile") < 0) { continue; }
+        var dataStart = kw + m[0].length;
+        var endPos = s.indexOf("endstream", dataStart);
+        if (endPos < 0) { continue; }
+        var end = endPos;
+        var lm = /\/Length\s+(\d+)(\s+\d+\s+R)?/.exec(dict);
+        var usedLen = false;
+        if (lm && !lm[2]) {
+          var L = parseInt(lm[1], 10);
+          if (L >= 0 && dataStart + L <= endPos && /^\s*$/.test(s.substring(dataStart + L, endPos))) {
+            end = dataStart + L; usedLen = true;
+          }
+        }
+        if (!usedLen) {
+          while (end > dataStart && (s.charCodeAt(end - 1) === 10 || s.charCodeAt(end - 1) === 13)) { end--; }
+        }
+        var raw = u8.subarray(dataStart, end);
+        var flate = dict.indexOf("/FlateDecode") >= 0;
+        if (!flate && dict.indexOf("/Filter") >= 0) { skipped++; continue; }
+        try {
+          var bytes = flate ? await inflate(raw) : raw;
+          var text = E.xml.decode(bytes);
+          if (/^\s*<(\?xml|[A-Za-z_])/.test(text) && /Invoice|CreditNote|CrossIndustry/.test(text)) {
+            found.push({ xml: text, name: names.length ? names.join(", ") : null });
+          }
+        } catch (e2) { skipped++; }
+      }
+      return { list: found, skipped: skipped, names: names };
+    }
+    return { candidates: candidates };
+  })();
+
+  /* ======================================================================
+     Format-Erkennung
+     ====================================================================== */
+  E.detect = (function () {
+    var q = E.q;
+    var PROF = { "minimum": "MINIMUM", "basicwl": "BASIC WL", "basic": "BASIC", "en16931": "EN 16931 (COMFORT)", "extended": "EXTENDED" };
+
+    function classify(info) {
+      var g = (info.guidelineId || "").toLowerCase(), m, fam = "", ver = "", prof = "", key = "";
+      if (g.indexOf("xrechnung") >= 0) {
+        fam = "XRechnung";
+        m = /xrechnung_(\d+(?:\.\d+)*)/.exec(g);
+        if (m) { ver = m[1]; }
+        if (g.indexOf("extension") >= 0) { prof = "Extension"; }
+        else if (g.indexOf("cvd") >= 0) { prof = "CVD"; }
+        else { prof = "CIUS"; }
+        key = "xrechnung";
+      } else if (g.indexOf("peppol") >= 0) {
+        fam = "Peppol BIS Billing";
+        m = /billing:(\d+\.\d+)/.exec(g);
+        if (m) { ver = m[1]; }
+        key = "peppol";
+      } else if (g.indexOf("factur-x.eu:1p0") >= 0) {
+        fam = "ZUGFeRD / Factur-X";
+        ver = "Factur-X 1.0 (ZUGFeRD 2.1 bis 2.3)";
+        m = /factur-x\.eu:1p0:([a-z0-9]+)/.exec(g);
+        if (m) { key = m[1]; prof = PROF[m[1]] || m[1]; }
+      } else if (g.indexOf("zugferd.de:2p0") >= 0) {
+        fam = "ZUGFeRD";
+        ver = "2.0";
+        m = /zugferd\.de:2p0:([a-z0-9]+)/.exec(g);
+        if (m) { key = m[1]; prof = PROF[m[1]] || m[1]; }
+      } else if (g.indexOf("urn:cen.eu:en16931:2017") === 0) {
+        fam = "EN 16931";
+        prof = (info.syntax === "CII") ? "Basisnorm, entspricht ZUGFeRD/Factur-X-Profil EN 16931" : "Basisnorm ohne Erweiterung";
+        key = "en16931";
+      } else if (g) {
+        fam = "Unbekannte Guideline";
+      } else {
+        fam = "Keine Guideline-ID vorhanden";
+      }
+      info.family = fam; info.version = ver; info.profile = prof; info.profileKey = key;
+      var parts = fam;
+      if (ver) { parts += " " + ver; }
+      if (prof) { parts += " (" + prof + ")"; }
+      info.label = parts + " \u2013 " + info.syntaxLabel;
+    }
+
+    function run(doc) {
+      var root = doc.documentElement;
+      var ln = root.localName, ns = root.namespaceURI || "";
+      var info = { syntax: null, rootName: ln, namespace: ns, guidelineId: null, processId: null, ublVersion: null, reason: "" };
+      if (ln === "CrossIndustryInvoice") {
+        info.syntax = "CII";
+        info.syntaxLabel = "UN/CEFACT Cross Industry Invoice (CII)";
+        info.guidelineId = q.text(root, "ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID");
+        info.processId = q.text(root, "ExchangedDocumentContext/BusinessProcessSpecifiedDocumentContextParameter/ID");
+      } else if ((ln === "Invoice" || ln === "CreditNote") && ns.indexOf("urn:oasis:names:specification:ubl:schema:xsd:") === 0) {
+        info.syntax = "UBL";
+        info.syntaxLabel = "OASIS UBL " + (ln === "CreditNote" ? "CreditNote" : "Invoice");
+        info.ublVersion = q.text(root, "UBLVersionID");
+        if (info.ublVersion) { info.syntaxLabel += " " + info.ublVersion; }
+        info.guidelineId = q.text(root, "CustomizationID");
+        info.processId = q.text(root, "ProfileID");
+      } else if (ln === "CrossIndustryDocument") {
+        info.reason = "ZUGFeRD 1.x (CrossIndustryDocument) wird nicht unterst\u00fctzt.";
+        return info;
+      } else {
+        info.reason = "Unbekannte Struktur: Wurzelelement \"" + ln + "\"" + (ns ? " im Namespace \"" + ns + "\"" : "") +
+          ". Unterst\u00fctzt werden CII (CrossIndustryInvoice) sowie UBL (Invoice/CreditNote).";
+        return info;
+      }
+      classify(info);
+      return info;
+    }
+    return { run: run };
+  })();
+
+  /* ======================================================================
+     Normalisiertes Modell
+     ====================================================================== */
+  E.model = {
+    finalizeLines: function (inv) {
+      var byId = {}, hasChild = {};
+      inv.lines.forEach(function (l) { if (l.id) { byId[l.id] = l; } });
+      inv.lines.forEach(function (l) { if (l.parentId) { hasChild[l.parentId] = true; } });
+      inv.lines.forEach(function (l) {
+        var d = 0, pid = l.parentId, guard = 0;
+        while (pid && byId[pid] && guard++ < 20) { d++; pid = byId[pid].parentId; }
+        l.depth = d;
+        var st = (l.status || "").toUpperCase();
+        l.isSummary = st === "GROUP" || st === "INFORMATION" || (!!l.id && !!hasChild[l.id]);
+      });
+    },
+    newInvoice: function () {
+      return {
+        source: null,
+        header: { typeCode: null, isCredit: false, number: null, issueDate: null, dueDate: null, deliveryDate: null,
+                  periodFrom: null, periodTo: null, currency: null, taxCurrency: null, buyerReference: null,
+                  orderRef: null, sellerOrderRef: null, contractRef: null, deliveryNoteRef: null, projectRef: null,
+                  preceding: [] },
+        seller: null, buyer: null,
+        payment: { means: [], terms: [], reference: [], mandate: null },
+        lines: [], allowances: [], taxBreakdown: [],
+        totals: { lineSum: null, allowanceSum: null, chargeSum: null, netTotal: null, taxTotal: null,
+                  grossTotal: null, prepaid: null, rounding: null, due: null },
+        notes: [], attachments: [], issues: []
+      };
+    }
+  };
+
+  /* ======================================================================
+     Mapper CII
+     ====================================================================== */
+  E.mapCII = (function () {
+    var q = E.q, T = q.text;
+
+    function party(p) {
+      if (!p) { return null; }
+      var o = {
+        name: T(p, "Name"), tradeName: T(p, "SpecifiedLegalOrganization/TradingBusinessName"),
+        legalId: T(p, "SpecifiedLegalOrganization/ID"), legalIdScheme: q.attr(p, "SpecifiedLegalOrganization/ID", "schemeID"),
+        identifiers: [], vatId: null, taxNumber: null, endpointId: T(p, "URIUniversalCommunication/URIID"),
+        address: null, contact: null
+      };
+      q.path(p, "ID").forEach(function (n) { var v = T(n); if (v) { o.identifiers.push({ value: v, scheme: q.attr(n, null, "schemeID") }); } });
+      q.path(p, "GlobalID").forEach(function (n) { var v = T(n); if (v) { o.identifiers.push({ value: v, scheme: q.attr(n, null, "schemeID") }); } });
+      q.path(p, "SpecifiedTaxRegistration/ID").forEach(function (n) {
+        var v = T(n), sc = q.attr(n, null, "schemeID");
+        if (!v) { return; }
+        if (sc === "VA") { if (!o.vatId) { o.vatId = v; } } else { if (!o.taxNumber) { o.taxNumber = v; } }
+      });
+      var a = q.first(p, "PostalTradeAddress");
+      if (a) {
+        var add = [T(a, "LineTwo"), T(a, "LineThree")].filter(function (x) { return !!x; });
+        o.address = { street: T(a, "LineOne"), additional: add, zip: T(a, "PostcodeCode"), city: T(a, "CityName"),
+                      region: T(a, "CountrySubDivisionName"), country: T(a, "CountryID") };
+      }
+      var c = q.first(p, "DefinedTradeContact");
+      if (c) {
+        o.contact = { name: T(c, "PersonName"), dept: T(c, "DepartmentName"),
+                      phone: T(c, "TelephoneUniversalCommunication/CompleteNumber"),
+                      mail: T(c, "EmailURIUniversalCommunication/URIID") };
+      }
+      return o;
+    }
+
+    function allowance(n) {
+      return {
+        isCharge: T(n, "ChargeIndicator/Indicator") === "true",
+        amount: T(n, "ActualAmount"), base: T(n, "BasisAmount"), percent: T(n, "CalculationPercent"),
+        reason: T(n, "Reason"), reasonCode: T(n, "ReasonCode"),
+        taxCategory: T(n, "CategoryTradeTax/CategoryCode"), taxRate: T(n, "CategoryTradeTax/RateApplicablePercent")
+      };
+    }
+
+    function run(doc, src) {
+      var root = doc.documentElement, inv = E.model.newInvoice(), h = inv.header, t = inv.totals;
+      inv.source = src;
+      var ed = q.first(root, "ExchangedDocument");
+      h.number = T(ed, "ID");
+      h.typeCode = T(ed, "TypeCode");
+      h.isCredit = E.codes.isCreditCode(h.typeCode);
+      h.issueDate = T(ed, "IssueDateTime/DateTimeString");
+      q.path(ed, "IncludedNote").forEach(function (n) {
+        var tx = q.raw(n, "Content");
+        if (tx) { inv.notes.push({ subject: T(n, "SubjectCode"), text: tx }); }
+      });
+
+      var tt = q.first(root, "SupplyChainTradeTransaction");
+      var ha = q.first(tt, "ApplicableHeaderTradeAgreement");
+      var hd = q.first(tt, "ApplicableHeaderTradeDelivery");
+      var hs = q.first(tt, "ApplicableHeaderTradeSettlement");
+
+      h.buyerReference = T(ha, "BuyerReference");
+      h.orderRef = T(ha, "BuyerOrderReferencedDocument/IssuerAssignedID");
+      h.sellerOrderRef = T(ha, "SellerOrderReferencedDocument/IssuerAssignedID");
+      h.contractRef = T(ha, "ContractReferencedDocument/IssuerAssignedID");
+      h.projectRef = T(ha, "SpecifiedProcuringProject/ID") || T(ha, "SpecifiedProcuringProject/Name");
+      h.deliveryNoteRef = T(hd, "DespatchAdviceReferencedDocument/IssuerAssignedID");
+      h.deliveryDate = T(hd, "ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString");
+      inv.seller = party(q.first(ha, "SellerTradeParty"));
+      inv.buyer = party(q.first(ha, "BuyerTradeParty"));
+
+      q.path(ha, "AdditionalReferencedDocument").forEach(function (d) {
+        var bin = q.first(d, "AttachmentBinaryObject"), size = null;
+        if (bin) { size = Math.floor(String(bin.textContent).replace(/\s+/g, "").length * 3 / 4); }
+        inv.attachments.push({ id: T(d, "IssuerAssignedID"), description: T(d, "Name"),
+          fileName: bin ? q.attr(bin, null, "filename") : null, mime: bin ? q.attr(bin, null, "mimeCode") : null, size: size,
+          uri: T(d, "URIID") });
+      });
+
+      h.currency = T(hs, "InvoiceCurrencyCode");
+      h.taxCurrency = T(hs, "TaxCurrencyCode");
+      h.periodFrom = T(hs, "BillingSpecifiedPeriod/StartDateTime/DateTimeString");
+      h.periodTo = T(hs, "BillingSpecifiedPeriod/EndDateTime/DateTimeString");
+      q.path(hs, "InvoiceReferencedDocument").forEach(function (d) {
+        h.preceding.push({ number: T(d, "IssuerAssignedID"), date: T(d, "FormattedIssueDateTime/DateTimeString") });
+      });
+      var pr = T(hs, "PaymentReference");
+      if (pr) { inv.payment.reference.push(pr); }
+
+      q.path(hs, "SpecifiedTradeSettlementPaymentMeans").forEach(function (n) {
+        inv.payment.means.push({
+          code: T(n, "TypeCode"), info: T(n, "Information"),
+          iban: T(n, "PayeePartyCreditorFinancialAccount/IBANID") || T(n, "PayeePartyCreditorFinancialAccount/ProprietaryID"),
+          accountName: T(n, "PayeePartyCreditorFinancialAccount/AccountName"),
+          bic: T(n, "PayeeSpecifiedCreditorFinancialInstitution/BICID"),
+          card: T(n, "ApplicableTradeSettlementFinancialCard/ID"),
+          debtorIban: T(n, "PayerPartyDebtorFinancialAccount/IBANID")
+        });
+      });
+      q.path(hs, "SpecifiedTradePaymentTerms").forEach(function (n) {
+        var d = q.raw(n, "Description");
+        var due = T(n, "DueDateDateTime/DateTimeString");
+        if (d || due) { inv.payment.terms.push({ text: d, due: due }); }
+        if (due && (!h.dueDate || due.replace(/\D/g, "") > h.dueDate.replace(/\D/g, ""))) { h.dueDate = due; }
+        var dsc = q.first(n, "ApplicableTradePaymentDiscountTerms");
+        if (dsc) {
+          var pc = T(dsc, "CalculationPercent"), bs = T(dsc, "BasisAmount"), pm = T(dsc, "BasisPeriodMeasure"), am = T(dsc, "ActualDiscountAmount");
+          var sk = "Skonto" + (pc ? " " + E.fmt.percent(pc) : "") + (bs ? " auf " + E.fmt.money(bs, h.currency) : "") +
+            (pm && q.attr(dsc, "BasisPeriodMeasure", "unitCode") === "DAY" ? " innerhalb von " + pm + " Tagen" : "") + (am ? ": " + E.fmt.money(am, h.currency) : "");
+          inv.payment.terms.push({ text: sk, due: null });
+        }
+        var mand = T(n, "DirectDebitMandateID");
+        if (mand && !inv.payment.mandate) { inv.payment.mandate = mand; }
+      });
+
+      q.path(hs, "ApplicableTradeTax").forEach(function (n) {
+        inv.taxBreakdown.push({ category: T(n, "CategoryCode"), rate: T(n, "RateApplicablePercent"),
+          basis: T(n, "BasisAmount"), amount: T(n, "CalculatedAmount"),
+          exemptReason: T(n, "ExemptionReason"), exemptCode: T(n, "ExemptionReasonCode"), type: T(n, "TypeCode") });
+      });
+      q.path(hs, "SpecifiedTradeAllowanceCharge").forEach(function (n) { inv.allowances.push(allowance(n)); });
+
+      var sm = q.first(hs, "SpecifiedTradeSettlementHeaderMonetarySummation");
+      t.lineSum = T(sm, "LineTotalAmount");
+      t.chargeSum = T(sm, "ChargeTotalAmount");
+      t.allowanceSum = T(sm, "AllowanceTotalAmount");
+      t.netTotal = T(sm, "TaxBasisTotalAmount");
+      var taxNodes = q.path(sm, "TaxTotalAmount"), pick = null, i;
+      for (i = 0; i < taxNodes.length; i++) {
+        if (!pick || (h.currency && q.attr(taxNodes[i], null, "currencyID") === h.currency)) { pick = taxNodes[i]; if (h.currency && q.attr(pick, null, "currencyID") === h.currency) { break; } }
+      }
+      t.taxTotal = pick ? T(pick) : null;
+      t.grossTotal = T(sm, "GrandTotalAmount");
+      t.prepaid = T(sm, "TotalPrepaidAmount");
+      t.rounding = T(sm, "RoundingAmount");
+      t.due = T(sm, "DuePayableAmount");
+
+      q.path(tt, "IncludedSupplyChainTradeLineItem").forEach(function (li) {
+        var la = q.first(li, "SpecifiedLineTradeAgreement"), ld = q.first(li, "SpecifiedLineTradeDelivery"),
+            ls = q.first(li, "SpecifiedLineTradeSettlement"), qn = q.first(ld, "BilledQuantity");
+        var line = {
+          id: T(li, "AssociatedDocumentLineDocument/LineID"), note: q.raw(li, "AssociatedDocumentLineDocument/IncludedNote/Content"),
+          parentId: T(li, "AssociatedDocumentLineDocument/ParentLineID"), status: T(li, "AssociatedDocumentLineDocument/LineStatusCode"),
+          orderLineRef: T(la, "BuyerOrderReferencedDocument/LineID"), depth: 0, isSummary: false,
+          name: T(li, "SpecifiedTradeProduct/Name"), description: T(li, "SpecifiedTradeProduct/Description"),
+          sellerItemId: T(li, "SpecifiedTradeProduct/SellerAssignedID"), buyerItemId: T(li, "SpecifiedTradeProduct/BuyerAssignedID"),
+          globalId: T(li, "SpecifiedTradeProduct/GlobalID"),
+          qty: qn ? T(qn) : null, unit: qn ? q.attr(qn, null, "unitCode") : null,
+          netPrice: T(la, "NetPriceProductTradePrice/ChargeAmount"), grossPrice: T(la, "GrossPriceProductTradePrice/ChargeAmount"),
+          priceBase: T(la, "NetPriceProductTradePrice/BasisQuantity"),
+          lineNet: T(ls, "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"),
+          taxCategory: T(ls, "ApplicableTradeTax/CategoryCode"), taxRate: T(ls, "ApplicableTradeTax/RateApplicablePercent"),
+          periodFrom: T(ls, "BillingSpecifiedPeriod/StartDateTime/DateTimeString"), periodTo: T(ls, "BillingSpecifiedPeriod/EndDateTime/DateTimeString"),
+          allowances: []
+        };
+        q.path(ls, "SpecifiedTradeAllowanceCharge").forEach(function (n) { line.allowances.push(allowance(n)); });
+        inv.lines.push(line);
+      });
+      return inv;
+    }
+    return { run: run };
+  })();
+
+  /* ======================================================================
+     Mapper UBL (Invoice / CreditNote)
+     ====================================================================== */
+  E.mapUBL = (function () {
+    var q = E.q, T = q.text;
+
+    function party(p) {
+      if (!p) { return null; }
+      var legal = T(p, "PartyLegalEntity/RegistrationName"), pn = T(p, "PartyName/Name");
+      var o = {
+        name: legal || pn, tradeName: (legal && pn && pn !== legal) ? pn : null,
+        legalId: T(p, "PartyLegalEntity/CompanyID"), legalIdScheme: q.attr(p, "PartyLegalEntity/CompanyID", "schemeID"),
+        identifiers: [], vatId: null, taxNumber: null, endpointId: T(p, "EndpointID"), address: null, contact: null
+      };
+      q.path(p, "PartyIdentification/ID").forEach(function (n) { var v = T(n); if (v) { o.identifiers.push({ value: v, scheme: q.attr(n, null, "schemeID") }); } });
+      q.path(p, "PartyTaxScheme").forEach(function (n) {
+        var v = T(n, "CompanyID"), sc = T(n, "TaxScheme/ID");
+        if (!v) { return; }
+        if (sc && sc.toUpperCase() === "VAT") { if (!o.vatId) { o.vatId = v; } } else { if (!o.taxNumber) { o.taxNumber = v; } }
+      });
+      var a = q.first(p, "PostalAddress");
+      if (a) {
+        var add = [];
+        var ad = T(a, "AdditionalStreetName"); if (ad) { add.push(ad); }
+        q.path(a, "AddressLine/Line").forEach(function (l) { var v = T(l); if (v) { add.push(v); } });
+        o.address = { street: T(a, "StreetName"), additional: add, zip: T(a, "PostalZone"), city: T(a, "CityName"),
+                      region: T(a, "CountrySubentity"), country: T(a, "Country/IdentificationCode") };
+      }
+      var c = q.first(p, "Contact");
+      if (c) { o.contact = { name: T(c, "Name"), dept: null, phone: T(c, "Telephone"), mail: T(c, "ElectronicMail") }; }
+      return o;
+    }
+
+    function allowance(n) {
+      return {
+        isCharge: T(n, "ChargeIndicator") === "true",
+        amount: T(n, "Amount"), base: T(n, "BaseAmount"), percent: T(n, "MultiplierFactorNumeric"),
+        reason: T(n, "AllowanceChargeReason"), reasonCode: T(n, "AllowanceChargeReasonCode"),
+        taxCategory: T(n, "TaxCategory/ID"), taxRate: T(n, "TaxCategory/Percent")
+      };
+    }
+
+    function run(doc, src) {
+      var root = doc.documentElement, inv = E.model.newInvoice(), h = inv.header, t = inv.totals;
+      var isCN = root.localName === "CreditNote", i;
+      inv.source = src;
+      h.number = T(root, "ID");
+      h.typeCode = T(root, isCN ? "CreditNoteTypeCode" : "InvoiceTypeCode");
+      h.isCredit = isCN || E.codes.isCreditCode(h.typeCode);
+      h.issueDate = T(root, "IssueDate");
+      h.dueDate = T(root, "DueDate") || T(root, "PaymentMeans/PaymentDueDate");
+      h.deliveryDate = T(root, "Delivery/ActualDeliveryDate");
+      h.periodFrom = T(root, "InvoicePeriod/StartDate");
+      h.periodTo = T(root, "InvoicePeriod/EndDate");
+      h.currency = T(root, "DocumentCurrencyCode");
+      h.taxCurrency = T(root, "TaxCurrencyCode");
+      h.buyerReference = T(root, "BuyerReference");
+      h.orderRef = T(root, "OrderReference/ID");
+      h.sellerOrderRef = T(root, "OrderReference/SalesOrderID");
+      h.contractRef = T(root, "ContractDocumentReference/ID");
+      h.deliveryNoteRef = T(root, "DespatchDocumentReference/ID");
+      h.projectRef = T(root, "ProjectReference/ID");
+      q.path(root, "BillingReference/InvoiceDocumentReference").forEach(function (d) {
+        h.preceding.push({ number: T(d, "ID"), date: T(d, "IssueDate") });
+      });
+      q.path(root, "Note").forEach(function (n) {
+        var tx = q.raw(n);
+        if (tx) { inv.notes.push({ subject: null, text: tx }); }
+      });
+
+      inv.seller = party(q.first(root, "AccountingSupplierParty/Party"));
+      inv.buyer = party(q.first(root, "AccountingCustomerParty/Party"));
+
+      q.path(root, "AdditionalDocumentReference").forEach(function (d) {
+        var bin = q.first(d, "Attachment/EmbeddedDocumentBinaryObject"), size = null;
+        if (bin) { size = Math.floor(String(bin.textContent).replace(/\s+/g, "").length * 3 / 4); }
+        inv.attachments.push({ id: T(d, "ID"), description: T(d, "DocumentDescription"),
+          fileName: bin ? q.attr(bin, null, "filename") : null, mime: bin ? q.attr(bin, null, "mimeCode") : null, size: size,
+          uri: T(d, "Attachment/ExternalReference/URI") });
+      });
+
+      q.path(root, "PaymentMeans").forEach(function (n) {
+        var code = q.first(n, "PaymentMeansCode");
+        inv.payment.means.push({
+          code: code ? T(code) : null, info: code ? q.attr(code, null, "name") : null,
+          iban: T(n, "PayeeFinancialAccount/ID"), accountName: T(n, "PayeeFinancialAccount/Name"),
+          bic: T(n, "PayeeFinancialAccount/FinancialInstitutionBranch/ID"),
+          card: T(n, "CardAccount/PrimaryAccountNumberID"), debtorIban: null
+        });
+        var pid = T(n, "PaymentID");
+        if (pid && inv.payment.reference.indexOf(pid) < 0) { inv.payment.reference.push(pid); }
+        var mand = T(n, "PaymentMandate/ID");
+        if (mand && !inv.payment.mandate) { inv.payment.mandate = mand; }
+      });
+      q.path(root, "PaymentTerms").forEach(function (n) {
+        var d = q.raw(n, "Note");
+        if (d) { inv.payment.terms.push({ text: d, due: null }); }
+      });
+
+      q.path(root, "AllowanceCharge").forEach(function (n) { inv.allowances.push(allowance(n)); });
+
+      var taxNodes = q.path(root, "TaxTotal"), pick = null;
+      for (i = 0; i < taxNodes.length; i++) {
+        var cur = q.attr(taxNodes[i], "TaxAmount", "currencyID");
+        if (!pick) { pick = taxNodes[i]; }
+        if (h.currency && cur === h.currency) { pick = taxNodes[i]; break; }
+      }
+      if (pick) {
+        t.taxTotal = T(pick, "TaxAmount");
+        q.path(pick, "TaxSubtotal").forEach(function (s) {
+          inv.taxBreakdown.push({ category: T(s, "TaxCategory/ID"), rate: T(s, "TaxCategory/Percent"),
+            basis: T(s, "TaxableAmount"), amount: T(s, "TaxAmount"),
+            exemptReason: T(s, "TaxCategory/TaxExemptionReason"), exemptCode: T(s, "TaxCategory/TaxExemptionReasonCode"),
+            type: T(s, "TaxCategory/TaxScheme/ID") });
+        });
+      }
+      var lm = q.first(root, "LegalMonetaryTotal");
+      t.lineSum = T(lm, "LineExtensionAmount");
+      t.netTotal = T(lm, "TaxExclusiveAmount");
+      t.grossTotal = T(lm, "TaxInclusiveAmount");
+      t.allowanceSum = T(lm, "AllowanceTotalAmount");
+      t.chargeSum = T(lm, "ChargeTotalAmount");
+      t.prepaid = T(lm, "PrepaidAmount");
+      t.rounding = T(lm, "PayableRoundingAmount");
+      t.due = T(lm, "PayableAmount");
+
+      q.path(root, isCN ? "CreditNoteLine" : "InvoiceLine").forEach(function (li) {
+        var qn = q.first(li, isCN ? "CreditedQuantity" : "InvoicedQuantity");
+        var line = {
+          id: T(li, "ID"), note: q.raw(li, "Note"), parentId: null, status: null,
+          orderLineRef: T(li, "OrderLineReference/LineID"), depth: 0, isSummary: false,
+          name: T(li, "Item/Name"), description: T(li, "Item/Description"),
+          sellerItemId: T(li, "Item/SellersItemIdentification/ID"), buyerItemId: T(li, "Item/BuyersItemIdentification/ID"),
+          globalId: T(li, "Item/StandardItemIdentification/ID"),
+          qty: qn ? T(qn) : null, unit: qn ? q.attr(qn, null, "unitCode") : null,
+          netPrice: T(li, "Price/PriceAmount"), grossPrice: T(li, "Price/AllowanceCharge/BaseAmount"),
+          priceBase: T(li, "Price/BaseQuantity"),
+          lineNet: T(li, "LineExtensionAmount"),
+          taxCategory: T(li, "Item/ClassifiedTaxCategory/ID"), taxRate: T(li, "Item/ClassifiedTaxCategory/Percent"),
+          periodFrom: T(li, "InvoicePeriod/StartDate"), periodTo: T(li, "InvoicePeriod/EndDate"),
+          allowances: []
+        };
+        q.path(li, "AllowanceCharge").forEach(function (n) { line.allowances.push(allowance(n)); });
+        inv.lines.push(line);
+      });
+      return inv;
+    }
+    return { run: run };
+  })();
+
+  /* ======================================================================
+     Validierung / Plausibilitaet
+     ====================================================================== */
+  E.validate = (function () {
+    var f = E.fmt, P = f.parse;
+    function near(a, b) { return Math.abs(a - b) <= E.cfg.tolerance; }
+
+    function run(inv) {
+      var out = inv.issues, h = inv.header, t = inv.totals, src = inv.source;
+      var minimal = (src.profileKey === "minimum" || src.profileKey === "basicwl");
+      function add(level, code, msg) { out.push({ level: level, code: code, message: msg }); }
+      function req(val, code, label) {
+        if (val === null || val === undefined || val === "") { add("warn", code, "Pflichtangabe fehlt: " + label + "."); }
+      }
+      req(h.number, "BT-1", "Rechnungsnummer");
+      req(h.issueDate, "BT-2", "Rechnungsdatum");
+      req(h.currency, "BT-5", "Rechnungsw\u00e4hrung");
+      if (!h.typeCode && src.syntax === "CII") { add("warn", "BT-3", "Pflichtangabe fehlt: Rechnungstypcode."); }
+      if (!h.typeCode && src.syntax === "UBL") { add("info", "BT-3", "Kein Rechnungstypcode angegeben; der Dokumenttyp wird aus dem Wurzelelement abgeleitet."); }
+      if (!inv.seller || !inv.seller.name) { add("warn", "BT-27", "Pflichtangabe fehlt: Name des Verk\u00e4ufers."); }
+      if (!inv.buyer || !inv.buyer.name) { add("warn", "BT-44", "Pflichtangabe fehlt: Name des K\u00e4ufers."); }
+      if (inv.seller && (!inv.seller.address || !inv.seller.address.country)) { add("warn", "BT-40", "Pflichtangabe fehlt: Land des Verk\u00e4ufers."); }
+      if (inv.buyer && (!inv.buyer.address || !inv.buyer.address.country)) { add("warn", "BT-55", "Pflichtangabe fehlt: Land des K\u00e4ufers."); }
+      if (inv.seller && !inv.seller.vatId && !inv.seller.taxNumber && !inv.seller.legalId && !inv.seller.identifiers.length) {
+        add("warn", "BR-CO-26", "Weder USt-IdNr., Steuernummer noch Kennung/Registernummer des Verk\u00e4ufers angegeben.");
+      }
+      if (!inv.lines.length) {
+        if (minimal) { add("info", "BG-25", "Das erkannte Profil enth\u00e4lt keine Rechnungspositionen."); }
+        else { add("warn", "BG-25", "Keine Rechnungspositionen gefunden."); }
+      }
+      if (!t.grossTotal) { add("warn", "BT-112", "Pflichtangabe fehlt: Gesamtbetrag brutto."); }
+      if (!t.due) { add("warn", "BT-115", "Pflichtangabe fehlt: Zahlbetrag."); }
+      if (!t.netTotal) { add("warn", "BT-109", "Pflichtangabe fehlt: Gesamtbetrag netto."); }
+      if (!inv.payment.means.length && !minimal) { add("info", "BG-16", "Keine Zahlungsinformationen angegeben."); }
+      if (minimal) { add("info", "Profil", "Das Profil " + src.profile + " enth\u00e4lt nur einen Teil der Rechnungsangaben; fehlende Abschnitte sind daher nicht darstellbar."); }
+
+      // Datumswerte
+      [["Rechnungsdatum (BT-2)", h.issueDate], ["F\u00e4lligkeitsdatum (BT-9)", h.dueDate], ["Lieferdatum (BT-72)", h.deliveryDate],
+       ["Leistungszeitraum Beginn (BT-73)", h.periodFrom], ["Leistungszeitraum Ende (BT-74)", h.periodTo]].forEach(function (d) {
+        if (d[1] && !f.dateValid(d[1])) { add("warn", "Datum", d[0] + ": Ung\u00fcltiges Datum \"" + d[1] + "\" (wird unver\u00e4ndert angezeigt)."); }
+      });
+
+      // Zahlenwerte
+      var bad = [];
+      function chkNum(label, v) { if (v !== null && v !== undefined && P(v) === null) { bad.push(label + " = \"" + v + "\""); } }
+      chkNum("Summe Positionen", t.lineSum); chkNum("Nachl\u00e4sse gesamt", t.allowanceSum); chkNum("Zuschl\u00e4ge gesamt", t.chargeSum);
+      chkNum("Netto gesamt", t.netTotal); chkNum("Steuer gesamt", t.taxTotal); chkNum("Brutto gesamt", t.grossTotal);
+      chkNum("Vorauszahlung", t.prepaid); chkNum("Rundung", t.rounding); chkNum("Zahlbetrag", t.due);
+      inv.lines.forEach(function (l, i) {
+        var p = "Position " + (l.id || (i + 1));
+        chkNum(p + " Menge", l.qty); chkNum(p + " Einzelpreis", l.netPrice); chkNum(p + " Summe", l.lineNet); chkNum(p + " Steuersatz", l.taxRate);
+      });
+      inv.taxBreakdown.forEach(function (x, i) {
+        chkNum("Steuer-Aufschl\u00fcsselung " + (i + 1) + " Basis", x.basis); chkNum("Steuer-Aufschl\u00fcsselung " + (i + 1) + " Betrag", x.amount);
+        chkNum("Steuer-Aufschl\u00fcsselung " + (i + 1) + " Satz", x.rate);
+      });
+      if (bad.length) { add("warn", "Zahl", "Ung\u00fcltige Zahlenwerte (Punkt als Dezimaltrenner erwartet), Anzeige unver\u00e4ndert: " + bad.slice(0, 6).join("; ") + (bad.length > 6 ? " ..." : "")); }
+
+      // Summenproben
+      var lineSum = P(t.lineSum), net = P(t.netTotal), tax = P(t.taxTotal), gross = P(t.grossTotal), due = P(t.due);
+      var al = P(t.allowanceSum) || 0, ch = P(t.chargeSum) || 0, pre = P(t.prepaid) || 0, rnd = P(t.rounding) || 0;
+      var counted = inv.lines.filter(function (l) { return !l.isSummary; });
+      var nSum = inv.lines.length - counted.length;
+      if (nSum) { add("info", "Positionen", "Die Rechnung enth\u00e4lt " + nSum + " Gruppen-/Zwischensummenzeile(n) (Unterpositionen); sie werden bei der Summenpr\u00fcfung nicht mitgez\u00e4hlt."); }
+      var vals = counted.map(function (l) { return P(l.lineNet); });
+      if (vals.length && lineSum !== null && vals.every(function (v) { return v !== null; })) {
+        var s = vals.reduce(function (a, b) { return a + b; }, 0);
+        if (!near(s, lineSum)) { add("warn", "BR-CO-10", "Die Summe der Positionen (" + f.plain(s) + ") weicht von der angegebenen Summe (" + f.plain(lineSum) + ") ab."); }
+      }
+      if (lineSum !== null && net !== null && !near(lineSum - al + ch, net)) {
+        add("warn", "BR-CO-13", "Netto gesamt (" + f.plain(net) + ") passt nicht zu Summe Positionen - Nachl\u00e4sse + Zuschl\u00e4ge (" + f.plain(lineSum - al + ch) + ").");
+      }
+      if (inv.taxBreakdown.length && tax !== null) {
+        var ts = 0, okTs = true;
+        inv.taxBreakdown.forEach(function (x) { var a = P(x.amount); if (a === null) { okTs = false; } else { ts += a; } });
+        if (okTs && !near(ts, tax)) { add("warn", "BR-CO-14", "Die Steuerbetr\u00e4ge der Aufschl\u00fcsselung (" + f.plain(ts) + ") weichen vom Gesamtsteuerbetrag (" + f.plain(tax) + ") ab."); }
+      }
+      if (net !== null && tax !== null && gross !== null && !near(net + tax, gross)) {
+        add("warn", "BR-CO-15", "Brutto gesamt (" + f.plain(gross) + ") passt nicht zu Netto + Steuer (" + f.plain(net + tax) + ").");
+      }
+      if (gross !== null && due !== null && !near(gross - pre + rnd, due)) {
+        add("warn", "BR-CO-16", "Zahlbetrag (" + f.plain(due) + ") passt nicht zu Brutto - Vorauszahlung + Rundung (" + f.plain(gross - pre + rnd) + ").");
+      }
+      inv.lines.forEach(function (l, i) {
+        if (l.isSummary) { return; }
+        var qn = P(l.qty), pr = P(l.netPrice), ln = P(l.lineNet);
+        if (qn === null || pr === null || ln === null) { return; }
+        var base = P(l.priceBase); if (base === null || base === 0) { base = 1; }
+        var calc = qn * pr / base;
+        l.allowances.forEach(function (a) { var am = P(a.amount); if (am !== null) { calc += a.isCharge ? am : -am; } });
+        calc = Math.round(calc * 100) / 100;
+        if (!near(calc, ln)) { add("warn", "BR-CO-04", "Position " + (l.id || (i + 1)) + ": Positionssumme (" + f.plain(ln) + ") passt nicht zu Menge x Preis (" + f.plain(calc) + ")."); }
+      });
+
+      var rank = { error: 0, warn: 1, info: 2 };
+      out.sort(function (a, b) { return rank[a.level] - rank[b.level]; });
+    }
+    return { run: run };
+  })();
+
+  /* ======================================================================
+     Rendering (nur ueber E.dom.el / textContent)
+     ====================================================================== */
+  E.render = (function () {
+    var el = E.dom.el, f = E.fmt, c = E.codes;
+
+    function sect(title, cls) {
+      var s = el("section", { cls: "blk" + (cls ? " " + cls : "") });
+      if (title) { s.appendChild(el("h2", { text: title })); }
+      return s;
+    }
+    function kv(parent, label, value, mono) {
+      if (value === null || value === undefined || value === "") { return; }
+      parent.appendChild(el("div", { cls: "kv" }, [
+        el("span", { cls: "k", text: label }),
+        el("span", { cls: "v" + (mono ? " mono" : ""), text: value })
+      ]));
+    }
+    function idText(o) { return o.scheme ? (o.value + " [" + o.scheme + "]") : o.value; }
+
+    function renderFormat(inv, ctx) {
+      var s = inv.source, box = el("section", { cls: "blk fmt noprint" });
+      box.appendChild(el("div", { cls: "fmt-title" }, [
+        el("span", { cls: "fmt-k", text: "Ursprungsformat:" }),
+        el("span", { cls: "fmt-v", text: s.label })
+      ]));
+      var g = el("div", { cls: "kvgrid" });
+      kv(g, "Syntax", s.syntaxLabel);
+      kv(g, "Wurzelelement", s.rootName, true);
+      kv(g, "Profil / Version", [s.family, s.version, s.profile].filter(function (x) { return !!x; }).join(" / "));
+      kv(g, "Quelle", ctx.sourceText);
+      kv(g, "Guideline-ID", s.guidelineId, true);
+      kv(g, "Namespace", s.namespace, true);
+      kv(g, s.syntax === "UBL" ? "Profil-ID (BT-23)" : "Gesch\u00e4ftsprozess (BT-23)", s.processId, true);
+      kv(g, "Datei", ctx.fileName);
+      box.appendChild(g);
+      return box;
+    }
+
+    function renderHead(inv) {
+      var h = inv.header, cur = h.currency;
+      var typ = c.docType(h.typeCode) || (h.isCredit ? "Gutschrift" : "Rechnung");
+      var dn = h.isCredit ? "Gutschrift" : "Rechnungs";
+      var wrap = el("div", {});
+      wrap.appendChild(el("h1", { cls: "doc-title", text: typ + (h.number ? " Nr. " + h.number : "") }));
+      var s = sect("Dokumentdaten");
+      var g = el("div", { cls: "kvgrid" });
+      kv(g, "Dokumenttyp", c.docTypeFull(h.typeCode));
+      kv(g, dn + "nummer", h.number);
+      kv(g, dn + "datum", f.date(h.issueDate));
+      kv(g, "Leistungs-/Lieferdatum", f.date(h.deliveryDate));
+      var per = "";
+      if (h.periodFrom || h.periodTo) { per = (h.periodFrom ? f.date(h.periodFrom) : "...") + " \u2013 " + (h.periodTo ? f.date(h.periodTo) : "..."); }
+      kv(g, "Leistungszeitraum", per);
+      kv(g, "F\u00e4lligkeitsdatum", f.date(h.dueDate));
+      kv(g, "W\u00e4hrung", cur, true);
+      if (h.taxCurrency && h.taxCurrency !== cur) { kv(g, "Steuerw\u00e4hrung", h.taxCurrency, true); }
+      kv(g, "Leitweg-ID / K\u00e4uferreferenz", h.buyerReference, true);
+      kv(g, "Bestellnummer", h.orderRef);
+      kv(g, "Auftragsnummer Verk\u00e4ufer", h.sellerOrderRef);
+      kv(g, "Vertragsnummer", h.contractRef);
+      kv(g, "Lieferschein-Nr.", h.deliveryNoteRef);
+      kv(g, "Projektreferenz", h.projectRef);
+      h.preceding.forEach(function (p) {
+        kv(g, "Bezug auf Vorg\u00e4ngerrechnung", (p.number ? "Nr. " + p.number : "") + (p.date ? " vom " + f.date(p.date) : ""));
+      });
+      s.appendChild(g);
+      wrap.appendChild(s);
+      return wrap;
+    }
+
+    function partyBox(title, p, isBuyer) {
+      var box = el("div", { cls: "party" });
+      box.appendChild(el("h3", { text: title }));
+      if (!p) { box.appendChild(el("div", { cls: "sub", text: "Keine Angaben" })); return box; }
+      box.appendChild(el("div", { cls: "pname", text: p.name || "(ohne Name)" }));
+      if (p.tradeName) { box.appendChild(el("div", { cls: "sub", text: p.tradeName })); }
+      if (p.address) {
+        var a = p.address, ad = el("div", { cls: "addr" });
+        [a.street].concat(a.additional || []).forEach(function (l) { if (l) { ad.appendChild(el("div", { text: l })); } });
+        var zc = [a.zip, a.city].filter(function (x) { return !!x; }).join(" ");
+        if (zc) { ad.appendChild(el("div", { text: zc })); }
+        if (a.region) { ad.appendChild(el("div", { text: a.region })); }
+        if (a.country) { ad.appendChild(el("div", { text: a.country })); }
+        box.appendChild(ad);
+      }
+      var g = el("div", { cls: "kvgrid one" });
+      kv(g, "USt-IdNr.", p.vatId, true);
+      kv(g, "Steuernummer", p.taxNumber, true);
+      kv(g, "Registernummer", p.legalId ? (p.legalIdScheme ? p.legalId + " [" + p.legalIdScheme + "]" : p.legalId) : null, true);
+      p.identifiers.forEach(function (i) { kv(g, isBuyer ? "Kundennummer / Kennung" : "Kennung", idText(i), true); });
+      kv(g, "Elektronische Adresse", p.endpointId, true);
+      if (p.contact) {
+        kv(g, "Ansprechpartner", [p.contact.name, p.contact.dept].filter(function (x) { return !!x; }).join(", "));
+        kv(g, "Telefon", p.contact.phone);
+        kv(g, "E-Mail", p.contact.mail);
+      }
+      box.appendChild(g);
+      return box;
+    }
+
+    function acText(a, cur) {
+      var kind = a.isCharge ? "Zuschlag" : "Nachlass";
+      var s = kind + (a.reason ? " (" + a.reason + ")" : "") + ": ";
+      s += (a.isCharge ? "+" : "-") + f.money(a.amount, cur);
+      if (a.percent) { s += ", " + f.percent(a.percent); }
+      return s;
+    }
+
+    function renderLines(inv) {
+      var cur = inv.header.currency;
+      var s = sect("Rechnungspositionen", "lines");
+      var tbl = el("table", {});
+      var hr = el("tr", {}, [
+        el("th", { text: "Pos." }), el("th", { text: "Bezeichnung" }),
+        el("th", { cls: "num", text: "Menge" }), el("th", { text: "Einheit" }),
+        el("th", { cls: "num", text: "Einzelpreis" }), el("th", { cls: "num", text: "USt" }),
+        el("th", { cls: "num", text: "Summe (netto)" })
+      ]);
+      tbl.appendChild(el("thead", {}, [hr]));
+      var body = el("tbody", {});
+      inv.lines.forEach(function (l, idx) {
+        var nameCell = el("td", { cls: "ind" + Math.min(l.depth || 0, 4) });
+        nameCell.appendChild(el("div", { text: l.name || "(ohne Bezeichnung)" }));
+        if (l.description) { nameCell.appendChild(el("div", { cls: "sub", text: l.description })); }
+        var ids = [];
+        if (l.sellerItemId) { ids.push("Art.-Nr. Verk\u00e4ufer: " + l.sellerItemId); }
+        if (l.buyerItemId) { ids.push("Art.-Nr. K\u00e4ufer: " + l.buyerItemId); }
+        if (l.globalId) { ids.push("Global-ID: " + l.globalId); }
+        if (ids.length) { nameCell.appendChild(el("div", { cls: "sub mono", text: ids.join(" | ") })); }
+        if (l.periodFrom || l.periodTo) {
+          nameCell.appendChild(el("div", { cls: "sub", text: "Zeitraum: " + (l.periodFrom ? f.date(l.periodFrom) : "...") + " \u2013 " + (l.periodTo ? f.date(l.periodTo) : "...") }));
+        }
+        if (l.note) { nameCell.appendChild(el("div", { cls: "sub cell-note", text: l.note })); }
+        if (l.orderLineRef) { nameCell.appendChild(el("div", { cls: "sub", text: "Bestellposition: " + l.orderLineRef })); }
+        l.allowances.forEach(function (a) { nameCell.appendChild(el("div", { cls: "sub", text: acText(a, cur) })); });
+
+        var price = f.money(l.netPrice, cur);
+        var pb = f.parse(l.priceBase);
+        if (price && pb !== null && pb !== 1) { price += " / " + f.qty(l.priceBase); }
+        var taxTxt = "";
+        if (l.taxRate !== null && l.taxRate !== undefined) { taxTxt = f.percent(l.taxRate); }
+        if (l.taxCategory) { taxTxt += (taxTxt ? " " : "") + "(" + l.taxCategory + ")"; }
+
+        body.appendChild(el("tr", { cls: l.isSummary ? "sumrow" : "" }, [
+          el("td", { text: l.id || String(idx + 1) }), nameCell,
+          el("td", { cls: "num", text: f.qty(l.qty) }), el("td", { text: c.unit(l.unit) }),
+          el("td", { cls: "num", text: price }), el("td", { cls: "num", text: taxTxt }),
+          el("td", { cls: "num", text: f.money(l.lineNet, cur) })
+        ]));
+      });
+      tbl.appendChild(body);
+      s.appendChild(tbl);
+      return s;
+    }
+
+    function renderAllowances(inv) {
+      var cur = inv.header.currency;
+      var s = sect("Nachl\u00e4sse und Zuschl\u00e4ge (Dokumentebene)");
+      var tbl = el("table", {});
+      tbl.appendChild(el("thead", {}, [el("tr", {}, [
+        el("th", { text: "Art" }), el("th", { text: "Grund" }), el("th", { cls: "num", text: "Basis" }),
+        el("th", { cls: "num", text: "Satz" }), el("th", { cls: "num", text: "Betrag" }), el("th", { cls: "num", text: "USt" })
+      ])]));
+      var body = el("tbody", {});
+      inv.allowances.forEach(function (a) {
+        var tx = a.taxRate ? f.percent(a.taxRate) : "";
+        if (a.taxCategory) { tx += (tx ? " " : "") + "(" + a.taxCategory + ")"; }
+        body.appendChild(el("tr", {}, [
+          el("td", { text: a.isCharge ? "Zuschlag" : "Nachlass" }),
+          el("td", { text: [a.reason, a.reasonCode ? "Code " + a.reasonCode : ""].filter(function (x) { return !!x; }).join(" - ") }),
+          el("td", { cls: "num", text: f.money(a.base, cur) }), el("td", { cls: "num", text: a.percent ? f.percent(a.percent) : "" }),
+          el("td", { cls: "num", text: (a.isCharge ? "+" : "-") + f.money(a.amount, cur) }), el("td", { cls: "num", text: tx })
+        ]));
+      });
+      tbl.appendChild(body);
+      s.appendChild(tbl);
+      return s;
+    }
+
+    function renderTotals(inv) {
+      var cur = inv.header.currency, t = inv.totals;
+      var s = sect("Summen");
+      if (inv.taxBreakdown.length) {
+        var tb = el("table", {});
+        tb.appendChild(el("thead", {}, [el("tr", {}, [
+          el("th", { text: "Steuerkategorie" }), el("th", { cls: "num", text: "Satz" }),
+          el("th", { cls: "num", text: "Bemessungsgrundlage" }), el("th", { cls: "num", text: "Steuerbetrag" }),
+          el("th", { text: "Befreiungsgrund" })
+        ])]));
+        var tbody = el("tbody", {});
+        inv.taxBreakdown.forEach(function (x) {
+          var reason = [x.exemptReason, x.exemptCode ? "(" + x.exemptCode + ")" : ""].filter(function (v) { return !!v; }).join(" ");
+          tbody.appendChild(el("tr", {}, [
+            el("td", { text: c.taxCat(x.category) }), el("td", { cls: "num", text: f.percent(x.rate) }),
+            el("td", { cls: "num", text: f.money(x.basis, cur) }), el("td", { cls: "num", text: f.money(x.amount, cur) }),
+            el("td", { text: reason })
+          ]));
+        });
+        tb.appendChild(tbody);
+        s.appendChild(tb);
+        s.appendChild(el("div", { text: "\u00a0" }));
+      }
+      var tt = el("table", { cls: "totals" });
+      var body = el("tbody", {});
+      function row(label, val, cls) {
+        if (val === null || val === undefined || val === "") { return; }
+        body.appendChild(el("tr", { cls: cls || "" }, [el("td", { text: label }), el("td", { cls: "num", text: val })]));
+      }
+      row("Summe der Positionen (netto)", f.money(t.lineSum, cur));
+      if (f.parse(t.allowanceSum) !== null && f.parse(t.allowanceSum) !== 0) { row("abzgl. Nachl\u00e4sse", "-" + f.money(t.allowanceSum, cur)); }
+      if (f.parse(t.chargeSum) !== null && f.parse(t.chargeSum) !== 0) { row("zzgl. Zuschl\u00e4ge", "+" + f.money(t.chargeSum, cur)); }
+      row("Nettobetrag", f.money(t.netTotal, cur));
+      row("Umsatzsteuer gesamt", f.money(t.taxTotal, cur));
+      row("Bruttobetrag", f.money(t.grossTotal, cur), "grand");
+      if (f.parse(t.prepaid) !== null && f.parse(t.prepaid) !== 0) { row("abzgl. Anzahlung / Vorauszahlung", "-" + f.money(t.prepaid, cur)); }
+      if (f.parse(t.rounding) !== null && f.parse(t.rounding) !== 0) { row("Rundungsbetrag", f.money(t.rounding, cur)); }
+      row(inv.header.isCredit ? "Gutschriftbetrag (offen)" : "Zahlbetrag (offen)", f.money(t.due, cur), "due");
+      tt.appendChild(body);
+      s.appendChild(tt);
+      return s;
+    }
+
+    function termText(tx) {
+      var t = tx.text || "";
+      if (tx.due) { t += (t ? " \u2013 " : "") + "F\u00e4llig: " + f.date(tx.due); }
+      return t;
+    }
+    function renderPayment(inv) {
+      var p = inv.payment, h = inv.header;
+      var has = p.means.length || p.terms.length || p.reference.length || h.dueDate;
+      if (!has) { return null; }
+      var s = sect("Zahlungsinformationen");
+      var g = el("div", { cls: "kvgrid one" });
+      p.means.forEach(function (m, i) {
+        if (p.means.length > 1) { g.appendChild(el("div", { cls: "sub", text: "Zahlungsweg " + (i + 1) })); }
+        kv(g, "Zahlungsart", c.payMeansFull(m.code) + (m.info && m.info !== c.payMeansFull(m.code) ? " - " + m.info : ""));
+        kv(g, "IBAN", f.iban(m.iban), true);
+        kv(g, "BIC", m.bic, true);
+        kv(g, "Kontoinhaber", m.accountName);
+        kv(g, "Kartenkonto", m.card, true);
+        kv(g, "IBAN des Zahlers (Lastschrift)", f.iban(m.debtorIban), true);
+      });
+      kv(g, "Verwendungszweck / Referenz", p.reference.join(", "), true);
+      kv(g, "Mandatsreferenz", p.mandate, true);
+      kv(g, "F\u00e4lligkeitsdatum", f.date(h.dueDate));
+      p.terms.forEach(function (tx) {
+        g.appendChild(el("div", { cls: "kv" }, [el("span", { cls: "k", text: "Zahlungsbedingungen" }), el("span", { cls: "v cell-note", text: termText(tx) })]));
+      });
+      s.appendChild(g);
+      return s;
+    }
+
+    function renderNotes(inv) {
+      if (!inv.notes.length) { return null; }
+      var s = sect("Bemerkungen", "notes");
+      inv.notes.forEach(function (n) {
+        s.appendChild(el("p", { text: (n.subject ? "[" + n.subject + "] " : "") + n.text }));
+      });
+      return s;
+    }
+
+    function renderAttachments(inv) {
+      if (!inv.attachments.length) { return null; }
+      var s = sect("Anlagen und Referenzdokumente");
+      var g = el("div", { cls: "kvgrid one" });
+      inv.attachments.forEach(function (a) {
+        var parts = [];
+        if (a.id) { parts.push(a.id); }
+        if (a.description) { parts.push(a.description); }
+        if (a.fileName) { parts.push("Datei: " + a.fileName + (a.mime ? " (" + a.mime + ")" : "") + (a.size ? ", ca. " + Math.max(1, Math.round(a.size / 1024)) + " KB" : "") + " - eingebettet, nicht ge\u00f6ffnet"); }
+        if (a.uri) { parts.push("Externe Referenz (Text): " + a.uri); }
+        kv(g, "Anlage", parts.join(" | "));
+      });
+      s.appendChild(g);
+      return s;
+    }
+
+    function render(inv, root, ctx) {
+      E.dom.clear(root);
+      root.appendChild(renderFormat(inv, ctx));
+      root.appendChild(renderHead(inv));
+      var parties = sect("Beteiligte");
+      parties.appendChild(el("div", { cls: "parties" }, [partyBox("Verk\u00e4ufer", inv.seller, false), partyBox("K\u00e4ufer", inv.buyer, true)]));
+      root.appendChild(parties);
+      if (inv.lines.length) { root.appendChild(renderLines(inv)); }
+      if (inv.allowances.length) { root.appendChild(renderAllowances(inv)); }
+      root.appendChild(renderTotals(inv));
+      [renderPayment(inv), renderNotes(inv), renderAttachments(inv)].forEach(function (x) { if (x) { root.appendChild(x); } });
+      root.appendChild(el("footer", { cls: "docfoot", text:
+        "Hinweis: Diese Ansicht dient ausschlie\u00dflich der menschlichen Lesbarkeit. Die Original-XML-Datei (bzw. das Original-PDF mit eingebetteter XML) " +
+        "muss f\u00fcr die gesetzliche Aufbewahrung unver\u00e4ndert gespeichert bleiben." }));
+    }
+    return { render: render };
+  })();
+
+  /* ======================================================================
+     Benutzeroberflaeche und Ablauf
+     ====================================================================== */
+  E.ui = (function () {
+    var el = E.dom.el, els = {}, baseTitle = "E-Rechnung-Viewer (EN 16931)";
+
+    function showMessages(list) {
+      E.dom.clear(els.messages);
+      var lab = { error: "Fehler", warn: "Warnung", info: "Hinweis" };
+      list.forEach(function (m) {
+        var li = el("li", { cls: "msg-" + m.level }, [el("span", { cls: "lv", text: lab[m.level] || "Hinweis" }), el("span", { text: m.message })]);
+        if (m.code) { li.appendChild(el("span", { cls: "cd", text: "[" + m.code + "]" })); }
+        els.messages.appendChild(li);
+      });
+    }
+    function resetView() {
+      els.invoice.hidden = true;
+      E.dom.clear(els.invoice);
+      els.btnPrint.disabled = true;
+      els.btnClear.disabled = true;
+      document.title = baseTitle;
+    }
+
+    async function handleFile(file) {
+      resetView();
+      showMessages([{ level: "info", message: "Datei wird verarbeitet: " + (file ? file.name : "") }]);
+      try {
+        E.guard.check(file);
+        var u8 = await E.reader.read(file);
+        var kind = E.reader.sniff(u8);
+        var doc = null, det = null, fromPdf = false, embeddedName = null, extra = [];
+        if (kind === "pdf") {
+          var res = await E.pdf.candidates(u8);
+          for (var i = 0; i < res.list.length && !det; i++) {
+            try {
+              var d = E.xml.parse(res.list[i].xml);
+              var dt = E.detect.run(d);
+              if (dt.syntax) { doc = d; det = dt; embeddedName = res.list[i].name; fromPdf = true; }
+            } catch (e1) { /* naechsten Kandidaten pruefen */ }
+          }
+          if (!det) {
+            throw new Error("In der PDF-Datei wurde keine unterst\u00fctzte E-Rechnungs-XML gefunden" +
+              (res.skipped ? " (" + res.skipped + " eingebettete Datenstr\u00f6me nicht lesbar)" : "") +
+              ". Handelt es sich um ein ZUGFeRD-/Factur-X-PDF? Reine Bild-PDFs enthalten keine strukturierten Daten.");
+          }
+          if (res.list.length > 1) { extra.push({ level: "info", message: "Die PDF-Datei enth\u00e4lt mehrere eingebettete XML-Dateien; die erste unterst\u00fctzte wurde angezeigt." }); }
+        } else if (kind === "xml") {
+          doc = E.xml.parse(E.xml.decode(u8));
+          det = E.detect.run(doc);
+          if (!det.syntax) { throw new Error(det.reason); }
+        } else {
+          throw new Error("Unbekanntes Dateiformat. Erwartet wird eine XML-Datei (XRechnung/ZUGFeRD) oder ein PDF mit eingebetteter XML.");
+        }
+        var inv = det.syntax === "CII" ? E.mapCII.run(doc, det) : E.mapUBL.run(doc, det);
+        E.model.finalizeLines(inv);
+        extra.forEach(function (x) { inv.issues.push(x); });
+        E.validate.run(inv);
+        E.render.render(inv, els.invoice, {
+          fileName: file.name,
+          sourceText: fromPdf ? ("PDF-Container mit eingebetteter XML" + (embeddedName ? " (" + embeddedName + ")" : "")) : "XML-Datei"
+        });
+        els.invoice.hidden = false;
+        els.btnPrint.disabled = false;
+        els.btnClear.disabled = false;
+        document.title = (inv.header.isCredit ? "Gutschrift " : "Rechnung ") + (inv.header.number || "") ;
+        var nErr = 0, nWarn = 0;
+        inv.issues.forEach(function (m) { if (m.level === "warn") { nWarn++; } });
+        var msgs = inv.issues.slice();
+        msgs.unshift({ level: "info", message: "Erkanntes Format: " + det.label + (nWarn ? " - " + nWarn + " Warnung(en), siehe unten." : ".") });
+        showMessages(msgs);
+        void nErr;
+      } catch (e) {
+        resetView();
+        els.btnClear.disabled = false;
+        showMessages([{ level: "error", message: (e && e.message) ? e.message : "Unerwarteter Fehler beim Verarbeiten der Datei." }]);
+      }
+    }
+
+    function reset() {
+      resetView();
+      E.dom.clear(els.messages);
+      els.input.value = "";
+    }
+
+    function init() {
+      els.input = document.getElementById("fileInput");
+      els.drop = document.getElementById("dropzone");
+      els.messages = document.getElementById("messages");
+      els.invoice = document.getElementById("invoice");
+      els.btnPrint = document.getElementById("btnPrint");
+      els.btnClear = document.getElementById("btnClear");
+
+      els.input.addEventListener("change", function () {
+        if (els.input.files && els.input.files.length) { handleFile(els.input.files[0]); }
+      });
+      els.drop.addEventListener("click", function () { els.input.click(); });
+      els.drop.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); els.input.click(); }
+      });
+      ["dragenter", "dragover"].forEach(function (n) {
+        els.drop.addEventListener(n, function (ev) { ev.preventDefault(); els.drop.classList.add("over"); });
+      });
+      ["dragleave", "drop"].forEach(function (n) {
+        els.drop.addEventListener(n, function (ev) { ev.preventDefault(); els.drop.classList.remove("over"); });
+      });
+      els.drop.addEventListener("drop", function (ev) {
+        var fl = ev.dataTransfer && ev.dataTransfer.files;
+        if (fl && fl.length) { handleFile(fl[0]); }
+      });
+      // Verhindert, dass der Browser eine daneben abgelegte Datei oeffnet
+      window.addEventListener("dragover", function (ev) { ev.preventDefault(); });
+      window.addEventListener("drop", function (ev) { ev.preventDefault(); });
+      els.btnPrint.addEventListener("click", function () { window.print(); });
+      els.btnClear.addEventListener("click", reset);
+    }
+    return { init: init };
+  })();
+
+  E.ui.init();
+})();
+</script>
+</body>
+</html>
